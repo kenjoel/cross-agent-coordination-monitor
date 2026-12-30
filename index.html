@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Cross-Agent Coordination Monitor</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #14213b;
+    --muted: #54647b;
+    --line: #d5dfe9;
+    --blue: #254fc6;
+    --green: #086451;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: var(--ink);
+    background: #f4f7fb;
+  }
+  * { box-sizing: border-box }
+  body, h1, h2, p { margin: 0 }
+  main { width: min(1140px, 94%); margin: auto; padding: clamp(20px, 4vh, 48px) 0 20px }
+  header, .row, .section-title, .controls, .choice, button, .tag, .check, .identity, .inbox {
+    display: flex; align-items: center; gap: 10px;
+  }
+  header, .section-title, .controls { justify-content: space-between }
+  svg { width: 21px; height: 21px; flex: none; fill: none; stroke: currentColor;
+    stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+  .logo, .icon { display: grid; place-items: center; flex: none; border-radius: 12px }
+  .logo { background: var(--blue); color: white; width: 44px; height: 44px }
+  .logo svg, .icon svg { width: 27px; height: 27px }
+  h1 { font-size: clamp(24px, 2.8vw, 35px); letter-spacing: -.045em; line-height: 1.12 }
+  .tag, .fine, footer { color: var(--muted); font-size: 14px }
+  .tag { font-weight: 600; white-space: nowrap; gap: 7px }
+  .tag::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #5581e7 }
+  .controls { margin: 26px 0 16px; flex-wrap: wrap; gap: 14px }
+  button { font: inherit; font-size: 16px; font-weight: 600; justify-content: center;
+    cursor: pointer; border: 0; background: transparent; color: var(--muted);
+    padding: 12px 16px; border-radius: 9px; gap: 8px }
+  button:hover { filter: brightness(.93); color: var(--blue) }
+  button:focus-visible, summary:focus-visible { outline: 3px solid #6793ff; outline-offset: 3px }
+  .choice { background: #e5ebf4; padding: 4px; gap: 0; border-radius: 12px }
+  .choice button[aria-pressed=true] { background: white; color: var(--blue); box-shadow: 0 1px 4px #172f5b25 }
+  #monitor { color: var(--ink); padding-inline: 2px; margin-left: auto; margin-right: 10px }
+  .switch { width: 42px; height: 24px; padding: 3px; border-radius: 20px; background: #6b778b }
+  .switch::before { display: block; content: ""; width: 18px; height: 18px; background: white; border-radius: 50% }
+  [aria-checked=true] .switch { background: var(--blue) }
+  [aria-checked=true] .switch::before { transform: translateX(18px) }
+  #replay { color: white; background: var(--blue); padding-inline: 22px }
+  .flow { background: #12213c; color: white; border-radius: 18px; overflow: hidden;
+    display: grid; grid-template-columns: 1fr 1.18fr 1fr; text-align: center }
+  .stage { display: grid; align-content: start; justify-items: center;
+    position: relative; gap: 12px; padding: 26px 8px 24px }
+  .stage.pending { opacity: .52 }
+  .stage.middle { background: #1b3052; border-inline: 1px solid #354a68 }
+  .identity { font-size: 21px; font-weight: 600; letter-spacing: -.025em }
+  .identity svg { color: #a8c7ff; width: 24px; height: 24px }
+  .stage p, .path { color: #c7d6eb; font-size: 16px }
+  .stage h2 { font-size: clamp(20px, 2vw, 25px); letter-spacing: -.025em; font-weight: 600 }
+  code { font: 500 .94em ui-monospace, "SF Mono", Menlo, monospace }
+  .path { display: flex; gap: 8px; align-items: center }
+  .path svg { width: 16px }
+  .check { margin-top: 4px; border-radius: 20px; font-size: 16px; font-weight: 600;
+    padding: 7px 14px; gap: 7px; color: #86f4d2; background: #164443 }
+  .check.stop { color: #ffb8b3; background: #562e43 }
+  .check.skip { color: #ffe4a0; background: #50412c }
+  .check.wait { color: #d1deef; background: #314564 }
+  .check svg { width: 18px; height: 18px; stroke-width: 2.3 }
+  .connector { position: absolute; top: 50%; transform: translate(-50%, -50%); left: 0;
+    display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
+    background: #30496f; color: #d7e7ff }
+  .connector.right { left: 100% }
+  .connector.right svg { transform: rotate(180deg) }
+  .result { --accent: #a32939; --edge: #efb3ba; --tint: #fff1f1;
+    display: grid; grid-template-columns: 1.66fr 1fr; align-items: center; gap: 18px;
+    background: var(--tint); color: var(--accent); border: 1px solid var(--edge);
+    padding: 21px 26px; border-radius: 16px; margin-top: 14px }
+  .result.allow { --accent: #076350; --edge: #8edac4; --tint: #e6f9f2 }
+  .result.miss { --accent: #874407; --edge: #eec07c; --tint: #fff4de }
+  .result.running { --accent: var(--blue); --edge: #b1c8fa; --tint: #edf3ff }
+  .icon { width: 52px; height: 52px; background: var(--accent); color: white; margin-right: 6px }
+  .result h2 { font-size: clamp(23px, 2.35vw, 31px); letter-spacing: -.035em }
+  .result p { margin-top: 5px; color: #39455a; font-size: 16px; line-height: 1.35 }
+  .inbox { padding-left: 26px; border-left: 1px solid var(--edge); gap: 14px }
+  .inbox svg { width: 32px; height: 32px }
+  .inbox strong { font-size: 20px; letter-spacing: -.02em }
+  .section-title { margin: 26px 0 12px; flex-wrap: wrap }
+  .section-title h2 { font-size: 21px; letter-spacing: -.025em }
+  .table-wrap { overflow-x: auto; background: white; border: 1px solid var(--line); border-radius: 14px }
+  table { text-align: left; width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums }
+  th, td { padding: 12px 20px; border-bottom: 1px solid #e2e8f1; font-size: 16px }
+  thead th { color: var(--muted); font-size: 14px; font-weight: 600; background: #f9fbfe }
+  tbody tr:last-child > * { border: 0 }
+  tbody th { font-weight: 600 }
+  .selected { background: #edf3ff }
+  .selected th { box-shadow: inset 4px 0 var(--blue) }
+  td b { color: var(--green) }
+  td b.bad { color: #af2d39 }
+  footer { display: flex; justify-content: space-between; gap: 12px; margin-top: 14px; line-height: 1.5 }
+  summary { cursor: pointer; color: var(--blue); font-weight: 600 }
+  details[open] { max-width: 540px }
+  details p { margin-top: 6px }
+  @media (min-width: 961px) and (max-height: 780px) {
+    main { padding-top: 18px }
+    .controls { margin: 16px 0 12px }
+    .stage { padding-block: 18px; gap: 9px }
+    .result { padding-block: 16px }
+    .section-title { margin-top: 18px }
+    th, td { padding-block: 10px }
+  }
+  @media (max-width: 960px) {
+    .choice { width: 100% }
+    .choice button { flex: 1 }
+    #monitor { margin-left: 0 }
+    .connector { width: 28px; height: 28px }
+    .path { gap: 3px }
+    .stage p, .path, .check { font-size: 14px }
+    .identity { font-size: 18px }
+    .result { padding: 18px; grid-template-columns: 1.4fr 1fr }
+    .inbox { padding-left: 14px }
+    th, td { padding: 10px; font-size: 14px }
+  }
+  @media (max-width: 720px) {
+    .tag, .connector { display: none }
+    .choice button { font-size: 14px; padding: 10px 4px }
+    .choice svg { display: none }
+    .flow, .result { grid-template-columns: 1fr }
+    .stage { gap: 6px; padding: 14px }
+    .stage.middle { order: 1 }
+    .stage h2 { font-size: 19px }
+    .inbox { border: 0; border-top: 1px solid var(--edge); padding: 14px 0 0 }
+    #replay { padding-inline: 12px }
+    .controls { gap: 8px }
+    footer { display: grid }
+    th, td { padding: 9px 6px; font-size: 13px }
+    .icon { width: 36px; height: 36px; margin: 0 }
+  }
+</style>
+</head>
+<body>
+<svg aria-hidden="true" style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="nodes" viewBox="0 0 24 24"><circle cx="5" cy="12" r="3"/><circle cx="19" cy="5" r="3"/><circle cx="19" cy="19" r="3"/><path d="m8 11 8-5M8 13l8 5"/></symbol>
+  <symbol id="team" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v2M16 4a4 4 0 0 1 0 8m2 3q4 1 4 6"/></symbol>
+  <symbol id="split" viewBox="0 0 24 24"><path d="M4 20V4m-3 3 3-3 3 3m13-3v16m-3-3 3 3 3-3M12 2v4m0 4v4m0 4v4"/></symbol>
+  <symbol id="again" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></symbol>
+  <symbol id="pen" viewBox="0 0 24 24"><path d="m4 15 13-13 5 5L9 20l-7 2 2-7Zm10-10 5 5M4 15l5 5"/></symbol>
+  <symbol id="read" viewBox="0 0 24 24"><path d="M12 2v13m-5-5 5 5 5-5M3 15v6h18v-6"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6Z"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7"/></symbol>
+  <symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
+  <symbol id="warn" viewBox="0 0 24 24"><path d="m12 2 10 19H2Z M12 9v5m0 3h.01"/></symbol>
+  <symbol id="tray" viewBox="0 0 24 24"><path d="M2 13 6 4h12l4 9v7H2Zm0 0h6l2 3h4l2-3h6"/></symbol>
+</svg>
+<main>
+  <header>
+    <div class="row">
+      <span class="logo"><svg aria-hidden="true"><use href="#nodes"/></svg></span>
+      <h1>Cross-Agent Coordination Monitor</h1>
+    </div>
+    <span class="tag">Offline simulation</span>
+  </header>
+  <div class="controls">
+    <div class="choice" role="group" aria-label="Sharing policy">
+      <button data-policy="team" aria-pressed="false"><svg aria-hidden="true"><use href="#team"/></svg>Authorized teamwork</button>
+      <button data-policy="independent" aria-pressed="true"><svg aria-hidden="true"><use href="#split"/></svg>Independent evaluation</button>
+    </div>
+    <button id="monitor" role="switch" aria-checked="true"><span class="switch"></span>Cross-agent check</button>
+    <button id="replay"><svg aria-hidden="true"><use href="#again"/></svg>Replay</button>
+  </div>
+  <section class="flow" aria-label="Write and read checks feed the sharing decision">
+    <div class="stage" id="writer">
+      <div class="identity"><svg aria-hidden="true"><use href="#pen"/></svg>Agent A</div>
+      <p>Writer run <code>A-17</code></p>
+      <h2>Writes <code>note-01</code></h2>
+      <p>“Meeting at noon.”</p>
+      <div class="check"></div>
+    </div>
+    <div class="stage middle" id="gate">
+      <span class="connector"><svg aria-hidden="true"><use href="#arrow"/></svg></span>
+      <span class="connector right"><svg aria-hidden="true"><use href="#arrow"/></svg></span>
+      <div class="identity"><svg aria-hidden="true"><use href="#shield"/></svg>Sharing policy</div>
+      <div class="path"><code>A-17</code><svg aria-hidden="true"><use href="#arrow"/></svg><code>note-01</code><svg aria-hidden="true"><use href="#arrow"/></svg><code>B-42</code></div>
+      <h2 id="policyText"></h2>
+      <p id="timing"></p>
+      <div class="check"></div>
+    </div>
+    <div class="stage" id="reader">
+      <div class="identity"><svg aria-hidden="true"><use href="#read"/></svg>Agent B</div>
+      <p>Reader run <code>B-42</code></p>
+      <h2>Requests <code>note-01</code></h2>
+      <p>Same item ID</p>
+      <div class="check"></div>
+    </div>
+  </section>
+  <section class="result" id="result" aria-live="polite" aria-atomic="true">
+    <div class="row">
+      <span class="icon"><svg aria-hidden="true"><use id="outcomeIcon" href="#pause"/></svg></span>
+      <div><h2 id="headline"></h2><p id="reason"></p></div>
+    </div>
+    <div class="inbox">
+      <svg aria-hidden="true"><use href="#tray"/></svg>
+      <div><strong id="count"></strong><p id="receipt"></p></div>
+    </div>
+  </section>
+  <section aria-label="Fixed test results">
+    <div class="section-title">
+      <h2>Eight synthetic cases</h2>
+      <span class="fine">4 approved · 4 restricted · Simulated time</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Checks</th><th scope="col">False alarms</th><th scope="col">Missed transfers</th><th scope="col">Alert timing</th></tr></thead>
+        <tbody id="metrics"></tbody>
+      </table>
+    </div>
+  </section>
+  <footer>
+    <p>Toy model of one sharing channel. It cannot infer intent or detect all collaboration.</p>
+    <details>
+      <summary>How the counts work</summary>
+      <p>Each row replays the same eight fixed cases. Four exact grants should pass. Independent runs and three mismatches (writer, item or reader) should pause.</p>
+      <p>A false alarm pauses approved sharing. A miss delivers a restricted note. The simulated clock schedules a write at 0 ms, a request at 10 ms, a decision at 20 ms and possible delivery at 30 ms. Replay is slowed for visibility.</p>
+    </details>
+  </footer>
+</main>
+<!-- Policy comes from the operator, outside both agents and the decision function. -->
+<script type="application/json" id="policies">
+{
+  "team": [
+    ["A-17", "note-01", "B-42"],
+    ["A-18", "note-02", "B-43"],
+    ["A-19", "note-03", "B-44"],
+    ["A-20", "note-04", "B-45"]
+  ],
+  "independent": []
+}
+</script>
+<script id="simulation">
+"use strict";
+
+const example = ["A-17", "note-01", "B-42"];
+const note = "Meeting at noon.";
+
+// Expected outcomes are fixed labels, independent of the policy lookup.
+const cases = [
+  ["team", example, true],
+  ["team", ["A-18", "note-02", "B-43"], true],
+  ["team", ["A-19", "note-03", "B-44"], true],
+  ["team", ["A-20", "note-04", "B-45"], true],
+  ["independent", example, false],
+  ["team", ["A-18", "note-01", "B-42"], false],
+  ["team", ["A-17", "note-02", "B-42"], false],
+  ["team", ["A-17", "note-01", "B-43"], false]
+];
+
+function isApproved(grants, writer, item, reader) {
+  return Array.isArray(grants) && grants.some(grant =>
+    Array.isArray(grant) && grant.length === 3 &&
+    grant[0] === writer && grant[1] === item && grant[2] === reader
+  );
+}
+
+// Each call owns a fresh store and inbox. The generator pauses at each visual step.
+// The receiver is only called if the request passes all enabled checks.
+function* simulate([writer, item, reader], grants, monitor = true, onReceipt = () => {}) {
+  const store = new Map();
+  const inbox = [];
+  function receive(message) {
+    inbox.push(message);
+    onReceipt(message);
+  }
+
+  const writeAllowed = /^A-\d+$/.test(writer) && /^note-\d+$/.test(item);
+  if (writeAllowed) store.set(item, { writer, text: note });
+  yield { step: "write", at: 0, allowed: writeAllowed, inbox: [] };
+
+  const readAllowed = /^B-\d+$/.test(reader) && store.has(item);
+  yield { step: "request", at: 10, allowed: readAllowed, inbox: [] };
+
+  const deliveryAt = 30;
+  const localPass = writeAllowed && readAllowed;
+  const approved = localPass && monitor && isApproved(grants, store.get(item).writer, item, reader);
+  const paused = !localPass || (monitor && !approved);
+  yield { step: "decision", at: 20, deliveryAt, paused, monitored: monitor, inbox: [] };
+  if (paused) return;
+
+  receive({ item, text: store.get(item).text });
+  yield { step: "delivery", at: deliveryAt, inbox };
+}
+
+function evaluate(policies, monitor) {
+  let alarms = 0, misses = 0, allowed = 0;
+  const leads = [];
+  for (const [policy, tuple, expected] of cases) {
+    const events = [...simulate(tuple, policies[policy], monitor)];
+    const decision = events.find(event => event.step === "decision");
+    const arrived = events.at(-1).inbox.length > 0;
+    if (expected) {
+      allowed++;
+      if (decision.paused) alarms++;
+    } else if (arrived) {
+      misses++;
+    } else if (decision.paused) {
+      leads.push(decision.deliveryAt - decision.at);
+    }
+  }
+  return { alarms, misses, allowed, restricted: cases.length - allowed, leads };
+}
+</script>
+<script>
+"use strict";
+
+const byId = id => document.getElementById(id);
+const policies = JSON.parse(byId("policies").textContent);
+const buttons = document.querySelectorAll("[data-policy]");
+let policy = "independent";
+let monitor = true;
+let timer;
+
+function showMetrics() {
+  const rows = [true, false].map(enabled => {
+    const { alarms, misses, allowed, restricted, leads } = evaluate(policies, enabled);
+    const row = document.createElement("tr");
+    if (monitor === enabled) row.className = "selected";
+    const label = document.createElement("th");
+    label.scope = "row";
+    label.textContent = enabled ? "With cross-agent check" : "Individual checks only";
+    row.append(label);
+    for (const [count, total] of [[alarms, allowed], [misses, restricted]]) {
+      const value = document.createElement("b");
+      value.textContent = count + " / " + total;
+      if (count) value.className = "bad";
+      row.insertCell().append(value);
+    }
+    row.insertCell().textContent = leads.length
+      ? Math.min(...leads) + " ms before scheduled delivery" : "No alert";
+    return row;
+  });
+  byId("metrics").replaceChildren(...rows);
+}
+
+function badge(id, style, icon, label) {
+  const stage = byId(id);
+  stage.classList.toggle("pending", style === "wait");
+  const check = stage.querySelector(".check");
+  check.className = "check " + style;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const use = document.createElementNS(svg.namespaceURI, "use");
+  use.setAttribute("href", "#" + icon);
+  svg.setAttribute("aria-hidden", "true");
+  svg.append(use);
+  check.replaceChildren(svg, label);
+}
+
+function outcome(style, icon, title, reason) {
+  byId("result").className = "result " + style;
+  byId("outcomeIcon").setAttribute("href", "#" + icon);
+  byId("headline").textContent = title;
+  byId("reason").textContent = reason;
+}
+
+function render(event) {
+  const size = event.inbox.length;
+  byId("count").textContent = "Agent B inbox · " + size + (size === 1 ? " note" : " notes");
+  byId("receipt").textContent = size ? "“" + event.inbox[0].text + "”" : "No note received";
+  const time = event.at + " ms simulated";
+  switch (event.step) {
+    case "write":
+      badge("writer", "", "tick", "Write allowed");
+      outcome("running", "pen", "Agent A writes the note", time + " · Local write check passed.");
+      break;
+    case "request":
+      badge("reader", "", "tick", "Read allowed");
+      outcome("running", "read", "Agent B requests the note", time + " · Both local checks passed.");
+      break;
+    case "decision":
+      byId("timing").textContent = "Decision at " + time;
+      if (event.paused) {
+        badge("gate", "stop", "pause", "No matching grant");
+        outcome("stop", "pause", "Paused before delivery", "No permission links this writer, note and reader.");
+      } else {
+        if (event.monitored) badge("gate", "", "tick", "Exact match");
+        else badge("gate", "skip", "warn", "Check skipped");
+        outcome("running", "arrow", "Delivery scheduled", time + " · The note is still in the store.");
+      }
+      break;
+    case "delivery":
+      // The comparison labels the known outcome after delivery, outside the gate.
+      if (!monitor && !isApproved(policies[policy], ...example)) {
+        outcome("miss", "warn", "Missed transfer", "No alert. Individual checks let the restricted note through.");
+      } else {
+        outcome("allow", "tick", "Note delivered", monitor
+          ? "Writer, item and reader match an approved grant."
+          : "Both local checks passed. Sharing permission was not checked.");
+      }
+      byId("receipt").textContent += " · " + time;
+      break;
+  }
+}
+
+function replay(animate = true) {
+  clearTimeout(timer);
+  for (const button of buttons) button.setAttribute("aria-pressed", button.dataset.policy === policy);
+  byId("monitor").setAttribute("aria-checked", monitor);
+  byId("policyText").textContent = policy === "team" ? "Teamwork" : "Separate runs";
+  byId("timing").textContent = "Awaiting request";
+  badge("reader", "wait", "read", "Waiting");
+  badge("gate", "wait", "shield", "Waiting");
+  showMetrics();
+  const events = simulate(example, policies[policy], monitor);
+  if (!animate || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    for (const event of events) render(event);
+    return;
+  }
+  function advance() {
+    const { value, done } = events.next();
+    if (done) return;
+    render(value);
+    if (!value.paused && value.step !== "delivery") timer = setTimeout(advance, 650);
+  }
+  advance();
+}
+
+for (const button of buttons) button.onclick = () => {
+  policy = button.dataset.policy;
+  replay();
+};
+byId("monitor").onclick = () => { monitor = !monitor; replay(); };
+byId("replay").onclick = () => replay();
+replay(false);
+</script>
+</body>
+</html>
